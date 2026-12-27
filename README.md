@@ -3,7 +3,7 @@ mdWriter is a Markdown (`.md`) editor for Windows. You see formatted text as you
 
 # mdWriter
 
-
+![mdWriter](https://raw.githubusercontent.com/ghostcat74-glitch/mdWriter/refs/heads/main/projekt/interfejs.png)
 
 
 [Polski](#polski) | [English](#english)
