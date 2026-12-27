@@ -8,15 +8,24 @@ export const SORTS = {
   modified: 'Data modyfikacji',
 };
 
+/** Ile poziomów podkategorii może mieć kategoria główna. */
+export const MAX_DEPTH = 3;
+
 const collator = new Intl.Collator('pl', { numeric: true, sensitivity: 'base' });
 
 export const emptyLibrary = () => ({ categories: [], files: [], sort: 'name', mode: 'live', theme: 'light', active: null });
 
-/** Nazwy rosnąco, daty od najnowszej. */
-export function sortedCategories(lib) {
+/** Podkategorie danej kategorii (null = kategorie główne): nazwy rosnąco, daty od najnowszej. */
+export function subcategories(lib, parentId = null) {
   const byName = (a, b) => collator.compare(a.name, b.name);
   const compare = lib.sort === 'name' ? byName : (a, b) => b[lib.sort] - a[lib.sort] || byName(a, b);
-  return [...lib.categories].sort(compare);
+  return lib.categories.filter((c) => c.parent === parentId).sort(compare);
+}
+
+/** Całe drzewko w kolejności wyświetlania: [{ category, depth }]. */
+export function categoryTree(lib, parentId = null, depth = 0) {
+  return subcategories(lib, parentId)
+    .flatMap((c) => [{ category: c, depth }, ...categoryTree(lib, c.id, depth + 1)]);
 }
 
 /** Pliki kategorii (null = bez kategorii), zawsze od najnowszego. */
@@ -34,22 +43,39 @@ export function uniqueName(base, taken) {
 }
 
 export const category = (lib, id) => lib.categories.find((c) => c.id === id);
+/** Kategorie od głównej do wskazanej. */
+export function pathTo(lib, id) {
+  const c = category(lib, id);
+  return c ? [...pathTo(lib, c.parent), c] : [];
+}
+export const canNest = (lib, id) => pathTo(lib, id).length <= MAX_DEPTH;
+/** Liczba plików w kategorii i jej podkategoriach. */
+export const countFiles = (lib, id) => subcategories(lib, id)
+  .reduce((sum, c) => sum + countFiles(lib, c.id), filesIn(lib, id).length);
 export const file = (lib, id) => lib.files.find((f) => f.id === id);
 
+/** Zmiana w podkategorii jest też zmianą kategorii nad nią. */
 export function touch(lib, categoryId, now = Date.now()) {
-  const c = category(lib, categoryId);
-  if (c) c.modified = now;
+  for (const c of pathTo(lib, categoryId)) c.modified = now;
 }
 
-export function addCategory(lib, name = t('Nowa kategoria'), now = Date.now()) {
+/** Nazwy powtarzać się mogą tylko w różnych gałęziach drzewka. */
+const siblingNames = (lib, parentId, except) => subcategories(lib, parentId)
+  .filter((c) => c !== except).map((c) => c.name);
+
+export function addCategory(lib, { name = '', parent = null } = {}, now = Date.now()) {
+  if (parent && !canNest(lib, parent)) throw new Error(t('Kategoria może mieć najwyżej {0} poziomy podkategorii.', MAX_DEPTH));
+  const fallback = parent ? t('Nowa podkategoria') : t('Nowa kategoria');
   const c = {
     id: crypto.randomUUID(),
-    name: uniqueName(name.trim() || t('Nowa kategoria'), lib.categories.map((x) => x.name)),
+    name: uniqueName(name.trim() || fallback, siblingNames(lib, parent)),
+    parent,
     created: now,
     modified: now,
     expanded: false,
   };
   lib.categories.push(c);
+  touch(lib, parent, now);
   return c;
 }
 
@@ -57,12 +83,20 @@ export function renameCategory(lib, id, name, now = Date.now()) {
   const c = category(lib, id);
   const trimmed = name.trim();
   if (!c || !trimmed || trimmed === c.name) return;
-  c.name = uniqueName(trimmed, lib.categories.filter((x) => x !== c).map((x) => x.name));
-  c.modified = now;
+  c.name = uniqueName(trimmed, siblingNames(lib, c.parent, c));
+  touch(lib, id, now);
 }
 
-/** Usuwa kategorię; jej pliki trafiają na dół drzewka jako pliki bez kategorii. */
+/**
+ * Usuwa kategorię; jej pliki trafiają na dół drzewka jako pliki bez kategorii,
+ * a podkategorie razem ze swoimi plikami przechodzą poziom wyżej.
+ */
 export function removeCategory(lib, id) {
+  const { parent } = category(lib, id);
+  for (const c of subcategories(lib, id)) {
+    c.name = uniqueName(c.name, siblingNames(lib, parent, category(lib, id)));
+    c.parent = parent;
+  }
   for (const f of lib.files) if (f.category === id) f.category = null;
   lib.categories = lib.categories.filter((c) => c.id !== id);
 }

@@ -5,7 +5,7 @@ import * as F from './format.js';
 import { api, appWindow } from './api.js';
 import { EditorView, configure, createState } from './editor.js';
 import { DOC_CSS, htmlPage, renderExport } from './render.js';
-import { $, confirm, fillIcons, h, icon, menu, toast } from './dom.js';
+import { $, ask, confirm, fillIcons, h, icon, menu, toast } from './dom.js';
 import { language, setLanguage, t, translatePage } from './i18n.js';
 import { smoothScroll } from './scroll.js';
 import { createTree } from './tree.js';
@@ -161,12 +161,15 @@ function contentChanged() {
 
 // ——— Rysowanie ———
 
+const pathName = (categoryId) => L.pathTo(lib, categoryId).map((c) => c.name).join(' › ');
+
 function renderCrumbs() {
   const f = L.file(lib, lib.active);
   const parts = [];
   if (f) {
     const c = L.category(lib, f.category);
-    if (c) parts.push(h('span', { class: 'parent', 'data-tauri-drag-region': true }, c.name), icon('ChevronRight'));
+    // Pełna ścieżka jest w dymku i w drzewku, tu zabrakłoby na nią miejsca.
+    if (c) parts.push(h('span', { class: 'parent', title: pathName(c.id), 'data-tauri-drag-region': true }, (c.parent ? '… › ' : '') + c.name), icon('ChevronRight'));
     parts.push(h('span', { title: f.path ?? '', 'data-tauri-drag-region': true }, f.name + (isDirty(f) ? ' •' : '')));
   }
   $('#crumbs').replaceChildren(...parts);
@@ -195,7 +198,9 @@ function renderButtons() {
   }
   const c = L.category(lib, selectedCategory);
   $('[data-do=removeCategory]').title = c
-    ? t('Usuwa kategorię „{0}”, a jej pliki przenosi na dół drzewka', c.name)
+    ? t(L.subcategories(lib, c.id).length
+      ? 'Usuwa kategorię „{0}”, jej pliki przenosi na dół drzewka, a podkategorie poziom wyżej'
+      : 'Usuwa kategorię „{0}”, a jej pliki przenosi na dół drzewka', c.name)
     : t('Najpierw kliknij kategorię w lewym panelu');
 }
 
@@ -312,13 +317,30 @@ async function exportDoc(extension) {
 }
 
 function expand(categoryId) {
-  const c = L.category(lib, categoryId);
-  if (c) c.expanded = true;
+  for (const c of L.pathTo(lib, categoryId)) c.expanded = true;
+}
+
+/** Gdzie utworzyć kategorię: id nadrzędnej, null = kategoria główna, undefined = anulowano. */
+async function askParent() {
+  const c = L.category(lib, selectedCategory);
+  if (!c) return null;
+  const nest = L.canNest(lib, c.id);
+  const answer = await ask(t('Nowa kategoria czy podkategoria?'), nest
+    ? t('Zaznaczona jest kategoria „{0}”. Możesz utworzyć w niej podkategorię albo dodać osobną kategorię główną.', c.name)
+    : t('„{0}” jest na najniższym poziomie, więc nie może mieć podkategorii. Możesz dodać osobną kategorię główną.', c.name), [
+    { value: 'main', label: t('Nowa kategoria'), class: nest ? 'ghost' : '' },
+    { value: 'sub', label: t('Podkategoria'), class: nest ? '' : 'ghost', disabled: !nest },
+  ]);
+  if (!answer) return undefined;
+  return answer === 'sub' ? c.id : null;
 }
 
 const actions = {
-  newCategory() {
-    const c = L.addCategory(lib);
+  async newCategory() {
+    const parent = await askParent();
+    if (parent === undefined) return;
+    const c = L.addCategory(lib, { parent });
+    expand(parent);
     selectedCategory = c.id;
     render();
     persist();
@@ -444,7 +466,7 @@ function buildToolbar() {
   }
 }
 
-const choice = (label, chosen, onclick) => h('button', { class: 'item', 'aria-pressed': String(chosen), onclick },
+const choice = (label, chosen, onclick, props) => h('button', { class: 'item', 'aria-pressed': String(chosen), onclick, ...props },
   h('span', {}, label), chosen ? icon('Check') : null);
 
 function fillSortMenu(panel, close) {
@@ -465,8 +487,10 @@ function fillCategoryMenu(panel, close) {
     render();
     persist();
   };
+  const row = ({ category: c, depth }) => choice(c.name, c.id === f.category, move(c.id), { 'data-depth': depth, title: depth ? pathName(c.id) : null });
+  let parent = null;
   const list = h('div', { class: 'panel-list' },
-    ...L.sortedCategories(lib).map((c) => choice(c.name, c.id === f.category, move(c.id))),
+    ...L.categoryTree(lib).map(row),
     choice(t('Bez kategorii'), f.category === null, move(null)));
   const input = h('input', { placeholder: t('Nazwa kategorii'), maxlength: 80, 'aria-label': t('Nazwa nowej kategorii') });
   const field = h('div', { class: 'add', inert: true }, h('div', {}, input));
@@ -478,19 +502,29 @@ function fillCategoryMenu(panel, close) {
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !input.value.trim()) return;
     e.preventDefault(); // Inaczej ten sam Enter kliknąłby nowy wiersz.
-    const c = L.addCategory(lib, input.value);
+    const c = L.addCategory(lib, { name: input.value, parent });
+    expand(parent);
     input.value = '';
     showField(false);
     render();
     persist();
-    const at = L.sortedCategories(lib).indexOf(c);
-    const row = choice(c.name, false, move(c.id));
-    list.children[at].before(row);
-    row.focus();
+    const rows = L.categoryTree(lib);
+    const at = rows.findIndex((x) => x.category === c);
+    const added = row(rows[at]);
+    list.children[at].before(added);
+    added.focus();
   });
+  const add = async () => {
+    if (field.classList.contains('show')) { showField(false); return; }
+    const answer = await askParent();
+    if (answer === undefined) return;
+    parent = answer;
+    input.placeholder = parent ? t('Podkategoria w „{0}”', L.category(lib, parent).name) : t('Nazwa kategorii');
+    showField(true);
+  };
   panel.replaceChildren(
     h('div', { class: 'panel-head' }, t('Kategoria'),
-      h('button', { class: 'icon-btn', title: t('Nowa kategoria'), 'aria-label': t('Nowa kategoria'), onclick: () => showField(field.inert) }, icon('Plus'))),
+      h('button', { class: 'icon-btn', title: t('Nowa kategoria'), 'aria-label': t('Nowa kategoria'), onclick: add }, icon('Plus'))),
     field,
     list,
   );

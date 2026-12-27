@@ -54,23 +54,29 @@ export function toast(message, kind = 'info') {
   setTimeout(close, kind === 'error' ? 7000 : 3500);
 }
 
-export function confirm(title, text, yes) {
+/** Pytanie z przyciskami [{ value, label, class, disabled }]; „Anuluj” i Escape dają null. */
+export function ask(title, text, choices) {
   const dialog = $('#confirm');
   $('h2', dialog).textContent = title;
   $('p', dialog).textContent = text;
-  $('[value=yes]', dialog).textContent = yes;
-  dialog.returnValue = 'no';
+  $('.dialog-actions', dialog).replaceChildren(
+    h('button', { class: 'btn ghost', value: '' }, t('Anuluj')),
+    ...choices.map((c) => h('button', { class: `btn ${c.class ?? ''}`, value: c.value, disabled: c.disabled }, c.label)));
+  dialog.returnValue = '';
   dialog.showModal();
   return new Promise((resolve) => {
-    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true });
+    dialog.addEventListener('close', () => resolve(dialog.returnValue || null), { once: true });
   });
 }
+
+export const confirm = async (title, text, yes) =>
+  await ask(title, text, [{ value: 'yes', label: yes, class: 'ghost danger' }]) === 'yes';
 
 /** Rozwijana lista. `fill(panel, close)` buduje zawartość przy każdym otwarciu. */
 export function menu(root, fill) {
   const button = $('button', root);
   const panel = $('.panel', root);
-  const outside = (e) => { if (!root.contains(e.target)) close(); };
+  const outside = (e) => { if (!root.contains(e.target) && !$('#confirm').contains(e.target)) close(); };
   const isOpen = () => root.classList.contains('show');
   function close(refocus = false) {
     if (!isOpen()) return;

@@ -17,6 +17,9 @@ use crate::{
 pub struct Category {
     id: String,
     name: String,
+    /// Kategoria nadrzędna; starsze segregatory jej nie mają.
+    #[serde(default)]
+    parent: Option<String>,
     created: u64,
     modified: u64,
     #[serde(default)]
@@ -123,6 +126,7 @@ mod tests {
             categories: vec![Category {
                 id: "c".into(),
                 name: "Dom".into(),
+                parent: Some("p".into()),
                 created: 1,
                 modified: 2,
                 expanded: true,

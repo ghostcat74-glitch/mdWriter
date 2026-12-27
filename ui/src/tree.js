@@ -1,5 +1,5 @@
 // Drzewko w lewym panelu.
-import { filesIn, renameCategory, sortedCategories } from './library.js';
+import { categoryTree, countFiles, filesIn, renameCategory, subcategories } from './library.js';
 import { $, h, icon } from './dom.js';
 import { t } from './i18n.js';
 
@@ -24,7 +24,7 @@ export function createTree(app) {
   }
 
   function categoryNode(c) {
-    const files = filesIn(app.lib, c.id);
+    const content = [...subcategories(app.lib, c.id).map(categoryNode), ...filesIn(app.lib, c.id).map(fileRow)];
     const row = h('button', {
       class: 'row pill',
       'data-id': c.id,
@@ -39,11 +39,11 @@ export function createTree(app) {
     },
     h('span', { class: 'fold' }, icon('FolderPlus'), icon('FolderMinus')),
     h('span', { class: 'label' }, c.name),
-    h('span', { class: 'count' }, String(files.length)));
+    h('span', { class: 'count' }, String(countFiles(app.lib, c.id))));
     holdToRename(row, c.id);
-    const list = files.length ? files.map(fileRow) : [h('div', { class: 'hint' }, t('Brak plików'))];
+    if (!content.length) content.push(h('div', { class: 'hint' }, t('Brak plików')));
     return h('div', { class: 'category', 'data-category': c.id },
-      row, h('div', { class: 'files' }, h('div', {}, ...list)));
+      row, h('div', { class: 'files' }, h('div', {}, ...content)));
   }
 
   function holdToRename(row, id) {
@@ -83,15 +83,22 @@ export function createTree(app) {
       if (refocus) $(`[data-id="${id}"]`, root)?.focus();
     };
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') finish(true, true);
+      if (e.key === 'Enter') {
+        e.preventDefault(); // Inaczej ten sam Enter kliknąłby wiersz i zwinął kategorię.
+        finish(true, true);
+      }
       if (e.key === 'Escape') finish(false, true);
     });
     input.addEventListener('blur', () => finish(true, false));
     drawn = null;
     row.replaceWith(h('div', { class: 'row pill editing' }, icon('FolderPlus'), input));
-    input.focus();
+    // Wiersz w rozwijającej się właśnie kategorii: bez widoczności nie przyjąłby fokusu,
+    // a przewinąć do niego można dopiero po rozwinięciu.
+    const opening = root.getAnimations({ subtree: true }).filter((a) => a.effect.target.matches('.files'));
+    for (const a of opening) if (a.transitionProperty === 'visibility') a.finish();
+    input.focus({ preventScroll: true });
     input.select();
-    input.scrollIntoView({ block: 'nearest' });
+    Promise.allSettled(opening.map((a) => a.finished)).then(() => input.scrollIntoView({ block: 'nearest' }));
   }
 
   /** Ustawia klasy zależne od stanu. Zmiany animuje CSS. */
@@ -119,25 +126,22 @@ export function createTree(app) {
     .map((el) => [el.dataset.category ?? `row:${el.dataset.id}`, el]));
 
   function render() {
-    const categories = sortedCategories(app.lib);
-    const layout = JSON.stringify([null, ...categories.map((c) => c.id)].map((id) => [
-      id && categories.find((c) => c.id === id).name,
-      id,
-      filesIn(app.lib, id).map((f) => [f.id, f.name, f.path]),
-    ]));
+    const files = (id) => filesIn(app.lib, id).map((f) => [f.id, f.name, f.path]);
+    const layout = JSON.stringify([files(null),
+      ...categoryTree(app.lib).map(({ category: c, depth }) => [c.id, c.name, depth, files(c.id)])]);
     if (layout !== drawn) {
-      rebuild(categories);
+      rebuild();
       drawn = layout;
     }
     applyState();
   }
 
-  function rebuild(categories) {
+  function rebuild() {
     const before = stateClasses();
     const focused = root.contains(document.activeElement) ? document.activeElement.dataset.id : null;
     const top = root.scrollTop;
     const loose = filesIn(app.lib, null);
-    const nodes = categories.map(categoryNode);
+    const nodes = subcategories(app.lib).map(categoryNode);
     if (loose.length) nodes.push(h('div', { class: 'loose' }, ...loose.map(fileRow)));
     if (!nodes.length) nodes.push(h('p', { class: 'hint' }, t('Tu pojawią się Twoje kategorie i pliki.')));
     root.replaceChildren(...nodes);
