@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <title>mdWriter</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="app" data-tauri-drag-region>
+    <aside>
+      <div class="brand-row" data-tauri-drag-region>
+        <h1 class="brand" data-tauri-drag-region><i data-icon="CodeXml"></i>mdWriter</h1>
+        <button id="language" class="icon-btn" title="Language / Język" aria-label="Language / Język">PL</button>
+      </div>
+      <div class="binder">
+        <div class="menu" id="sort-menu">
+          <button class="icon-btn" title="Sortowanie kategorii" aria-label="Sortowanie kategorii" aria-haspopup="true" aria-expanded="false"><i data-icon="ArrowDownUp"></i><i class="chev" data-icon="ChevronDown"></i></button>
+          <div class="panel" inert></div>
+        </div>
+        <h2>Segregator</h2>
+        <span id="sort-name"></span>
+      </div>
+      <nav id="tree" aria-label="Segregator"></nav>
+    </aside>
+
+    <main>
+      <header data-tauri-drag-region>
+        <div class="crumbs" id="crumbs" data-tauri-drag-region></div>
+        <div class="actions" data-tauri-drag-region>
+          <button class="btn" data-do="newCategory"><i data-icon="FolderPlus"></i>Nowa kategoria</button>
+          <button class="btn" data-do="newFile" title="Ctrl+N"><i data-icon="FilePlus"></i>Nowy plik</button>
+          <button class="btn" data-do="open" title="Ctrl+O"><i data-icon="FolderOpen"></i>Otwórz</button>
+          <div class="menu" id="export-menu">
+            <button class="btn" data-needs="text" aria-haspopup="true" aria-expanded="false"><i data-icon="FileOutput"></i>Eksport</button>
+            <div class="panel right" inert>
+              <button class="item" data-do="exportHtml">Strona HTML</button>
+              <button class="item" data-do="exportPdf">Dokument PDF</button>
+            </div>
+          </div>
+          <button id="theme" role="switch" aria-checked="false" aria-label="Tryb ciemny" title="Tryb jasny / ciemny"><i data-icon="Sun"></i><i data-icon="Moon"></i><span class="knob"></span></button>
+          <div class="window" role="group" aria-label="Okno">
+            <button id="win-min" title="Minimalizuj" aria-label="Minimalizuj"><i data-icon="Minus"></i></button>
+            <button id="win-size"></button>
+            <button id="win-close" class="close" title="Zamknij (Alt+F4)" aria-label="Zamknij"><i data-icon="X"></i></button>
+          </div>
+        </div>
+      </header>
+
+      <section class="sheet">
+        <div class="toolbar" id="toolbar" role="toolbar" aria-label="Formatowanie">
+          <div class="tools" id="tools"></div>
+          <div class="switch" id="mode" role="group" aria-label="Widok">
+            <button data-mode="live">Na żywo</button>
+            <button data-mode="raw">Tekst .md</button>
+          </div>
+        </div>
+        <div id="editor" hidden></div>
+        <div id="empty" hidden></div>
+      </section>
+
+      <footer>
+        <button class="btn ghost danger" data-do="removeFile" data-needs="file" title="Usuwa plik tylko z segregatora, nie z dysku"><i data-icon="Trash2"></i>Usuń plik</button>
+        <button class="btn ghost danger" data-do="removeCategory" data-needs="category"><i data-icon="FolderX"></i>Usuń kategorię</button>
+        <span class="gap"></span>
+        <div class="menu up" id="category-menu">
+          <button class="btn ghost" data-needs="file" aria-haspopup="true" aria-expanded="false">Kategoria<i class="chev" data-icon="ChevronUp"></i></button>
+          <div class="panel right" inert></div>
+        </div>
+        <button class="btn ghost" data-do="newFile" title="Ctrl+N"><i data-icon="FilePlus"></i>Nowy plik</button>
+        <button class="btn ghost" data-do="saveAs" data-needs="text" title="Ctrl+Shift+S"><i data-icon="SaveAll"></i>Zapisz jako</button>
+        <button class="btn" data-do="save" data-needs="text" title="Ctrl+S"><i data-icon="Save"></i>Zapisz</button>
+      </footer>
+    </main>
+  </div>
+
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2></h2>
+      <p></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" value="no">Anuluj</button>
+        <button class="btn ghost danger" value="yes"></button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toasts" role="status" aria-live="polite"></div>
+  <div id="print" class="doc"></div>
+</body>
+</html>
